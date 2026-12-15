@@ -30,3 +30,13 @@ The `Protocol suite scoring` workflow (manual, reviewer gated) then:
 
 A test is flaky when it both passed and failed across the 10 runs. Flake rate is flaky
 tests divided by all tests. A suite that is not green 10 of 10 gets no mutation score.
+
+## Links in the pinned repository
+The harness never creates links when it unpacks the pinned repository. When the
+app lives in a subfolder (`app_path`), a link that sits outside that folder and
+points to a target outside it is left out and listed in `skipped_links`. Links
+inside the app folder, links that point into it, and missing, escaping or
+chained targets still stop the run. Apps at the repository root keep the
+stricter rule. This lets TodoMVC score: its repository commits 18 links under
+`examples/typescript-react/node_modules/.bin/`, outside the scored folder
+`examples/javascript-es5/dist`.

@@ -19,8 +19,26 @@ MAX_OVERLAY_FILES = 200
 MAX_OVERLAY_BYTES = 4 * 1024 * 1024
 
 
+def protocol_app_root(recipe):
+    """Folder of the protocol app inside the repository, or '' for the whole repo.
+
+    Protocol recipes set overlay_root to <app_path>/tests_agent (or tests_agent)."""
+    if recipe is None:
+        return ''
+    root = recipe.get('overlay_root')
+    if not isinstance(root, str):
+        return ''
+    if root == 'tests_agent':
+        return ''
+    if root.endswith('/tests_agent'):
+        return root[:-len('/tests_agent')]
+    return ''
+
+
 def extract_source(archive, destination, recipe=None):
-    """Skip only inert documentation links in recipe mode; never materialize links."""
+    """Skip only inert documentation links in recipe mode, plus, for protocol
+    recipes whose app lives in a subfolder, links that sit outside that app
+    folder and point outside it; never materialize links."""
     with tarfile.open(archive) as tar:
         members = tar.getmembers()
         if len(members) > 20000 or sum(m.size for m in members) > 128 * 1024 * 1024:
@@ -35,6 +53,12 @@ def extract_source(archive, destination, recipe=None):
                         (str(Path(p).parent) != '.' and path.startswith(Path(p).parent.as_posix() + '/'))
                         for p in protected) or
                     (recipe.get('install_project', False) and Path(path).name.lower().startswith(('readme', 'license'))))
+        app_root = protocol_app_root(recipe)
+
+        def outside_app(path):
+            # True only when the protocol app lives in a subfolder and path is outside it.
+            return bool(app_root) and path != app_root and not path.startswith(app_root + '/')
+
         def documentation(path):
             return (Path(path).suffix.lower() in {'.md', '.rst', '.txt'} and
                     (path.split('/')[0] == 'docs' or Path(path).name in {'CLAUDE.md', 'AGENTS.md'}))
@@ -61,6 +85,10 @@ def extract_source(archive, destination, recipe=None):
             if target not in seen or any(part in links for part in (p.as_posix() for p in Path(target).parents)):
                 raise ValueError('symlink target missing or traverses a link: ' + name)
             if runtime(name) or runtime(target) or not (documentation(name) and documentation(target)):
+                if outside_app(name) and outside_app(target):
+                    skipped.append({'path': name, 'target': links[name],
+                                    'reason': 'outside protocol app folder ' + app_root})
+                    continue
                 raise ValueError('symlink intersects test/source or unknown runtime scope: ' + name)
             skipped.append({'path': name, 'target': links[name], 'reason': 'documentation outside recipe runtime scope'})
         if any(any(p.as_posix() in links for p in Path(m.name).parents) for m in members):
